@@ -1,0 +1,72 @@
+<!doctype html><meta charset=utf-8><title>RippleSync prototype</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f1e3;color:#1a1a1a;font:19px Calibri,Arial,sans-serif;padding:22px 40px}
+header{display:flex;align-items:center;gap:20px;margin-bottom:14px}h1{font:30px "Arial Black";margin:0}h1 i{color:#e07b0c;font-style:normal}
+.tag{border:2px solid #1a1a1a;border-radius:8px;padding:3px 12px;background:#fff}
+.steps{margin-left:auto;display:flex;gap:8px}.steps span{padding:5px 13px;border-radius:8px;background:#e8dfca;color:#4a4a4a}.steps .on{background:#1a1a1a;color:#fff}
+main{display:grid;grid-template-columns:450px 1fr 500px;gap:20px;height:960px}
+.p{background:#fff;border:2px solid #1a1a1a;border-radius:12px;padding:16px 18px;overflow:hidden}h2{margin:0 0 10px;font-size:22px;color:#c03a0e}
+.mail,.task{border:2px solid #ddd3bd;border-radius:9px;padding:9px 13px;margin-bottom:9px}.mail.hot{border-color:#ff9f3a;background:#fff0dc}
+#agent{font-size:23px}
+small{color:#555;font-size:16px}
+#cal{position:relative;height:500px;margin-left:56px}.hr{position:absolute;left:-56px;right:0;border-top:1px solid #e5dcc8;font-size:15px;color:#666}
+.ev{position:absolute;border-radius:8px;border:2px solid #2f5fb3;background:#e6eefb;padding:3px 8px;font-size:16px;line-height:1.1;overflow:hidden}
+.ev.bad{border-color:#c03a0e;background:#fde3da}.ev.new{border-color:#ff9f3a;background:#fff0dc}.ev.ok{border-color:#2a8044;background:#e2f3e6}
+.day{position:absolute;top:-4px;font-weight:700}
+svg text{font:16px Calibri}.plan{border:2px solid #ddd3bd;border-radius:10px;padding:11px 14px;margin-bottom:10px;cursor:pointer}.plan.sel{border-color:#2f5fb3;background:#e6eefb}
+button{font:700 20px Calibri;border:0;border-radius:9px;padding:11px 22px;background:#1a1a1a;color:#fff;cursor:pointer}button.alt{background:#fff;color:#1a1a1a;border:2px solid #1a1a1a}
+.log{margin:8px 0;color:#2a6b3c;font-weight:700}.q{color:#555}
+</style>
+<header><h1>Ripple<i>Sync</i></h1><span class=tag>Interactive prototype · simulated app data</span><div class=steps id=steps></div></header>
+<main><section class=p><h2>Gmail</h2><div id=mail></div><h2 style="margin-top:16px">Tasks</h2><div id=tasks></div></section>
+<section class=p><h2>Calendar</h2><div id=cal></div><h2 style="margin-top:26px">Ripple graph</h2><svg id=g width=100% height=320 viewBox="0 0 800 300"></svg></section>
+<section class=p id=agent></section></main>
+<script>
+const $=i=>document.getElementById(i);
+// hours; day 0 = Wed, 1 = Thu
+const ev=[{id:'exam',t:'Lab exam',d:1,s:17,e:18.5},{id:'sync',t:'Team sync',d:1,s:14,e:15},{id:'study',t:'Exam study',d:1,s:15,e:17,before:'exam'},{id:'draft',t:'Project report',d:0,s:16,e:18},{id:'class',t:'DBMS class',d:0,s:10,e:12}];
+const edges=[['exam','sync','time overlap'],['exam','study','must finish before'],['study','draft','takes its slot']];
+let step=+(location.hash.slice(1)||0),sel=0;
+const MOVE={d:1,s:14,e:15.5},D=['Wed','Thu'];
+const at=h=>(Math.floor(h)>12?Math.floor(h)-12:Math.floor(h))+(h%1?':30':':00')+(h>=12?' PM':' AM');
+function overlaps(l){const r=[];l.forEach((a,i)=>l.slice(i+1).forEach(b=>{if(a.d==b.d&&a.s<b.e&&b.s<a.e)r.push([a.id,b.id])}));
+ l.forEach(a=>{if(a.before){const b=l.find(x=>x.id==a.before);if(b.d*24+b.s<a.d*24+a.e)r.push([a.id,a.before])}});return r}
+const moved=()=>ev.map(x=>x.id=='exam'?{...x,...MOVE}:x);
+const put=(l,id,d,s)=>l.map(x=>x.id==id?{...x,d,s,e:s+x.e-x.s}:x);
+let tried=0;
+function plans(){const out=[],I=moved();tried=0;
+ for(const ss of [16,14,12])for(const [td,ts] of [[1,16],[1,17],[0,19]])for(const ds of [16,18,14]){tried++;
+  const l=put(put(put(I,'study',0,ss),'sync',td,ts),'draft',0,ds);
+  if(overlaps(l).length)continue;
+  const ch=l.filter((x,i)=>x.d!=I[i].d||x.s!=I[i].s);
+  // prefer fewer changes, same-day meetings, revision close to the exam
+  out.push({l,ch,score:ch.length*4+(td!=1?8:0)+Math.abs(ts-14)+(16-ss)*5+Math.abs(ds-17)})}
+ return out.sort((a,b)=>a.score-b.score).slice(0,3)}
+const N=['Watch','Detect','Re-plan','Approve','Done'];
+function draw(){location.hash=step;
+ const P=plans(),shown=step==0?ev:step<3?moved():P[sel].l;
+ const hit=new Set();if(step>0&&step<3){['exam','sync','study','draft'].forEach(x=>hit.add(x))}
+ const st=[0,1,2,3,3,4][step];
+ $('steps').innerHTML=N.map((n,i)=>`<span class="${i==st?'on':''}">${n}</span>`).join('');
+ $('mail').innerHTML=(step>=5?`<div class=mail><b>Draft:</b> “Sync moved to ${D[P[sel].l[1].d]} ${at(P[sel].l[1].s)}”<br><small>To: project team, not sent</small></div>`:'')+(step>0?`<div class="mail hot"><b>Exam Cell</b> · now<br>Lab exam moved to Thursday 2:00 PM<br><small>“Revised slot: Thu 2:00 to 3:30 PM.”</small></div>`:'')+`<div class=mail><b>Project team</b><br>Sync on Thursday at 2</div><div class=mail><b>Library</b><br>Book due next week</div>`;
+ const get=id=>shown.find(x=>x.id==id);
+ $('tasks').innerHTML=[['Study for lab exam','study'],['Write project report','draft']].map(([n,id])=>{const o=get(id);return`<div class=task><b>${n}</b><br><small>${D[o.d]} ${at(o.s)}${hit.has(id)?' · <b style="color:#c03a0e">at risk</b>':step>=5?' · <b style="color:#2a6b3c">synced</b>':''}</small></div>`}).join('');
+ const H=500/11.6,y=h=>(h-9.2)*H;let c='';for(let h=10;h<=20;h+=2)c+=`<div class=hr style="top:${y(h)}px">${at(h)}</div>`;
+ c+=`<div class=day style="left:0">Wed</div><div class=day style="left:51%">Thu</div>`;
+ shown.forEach(x=>{const ov=shown.some(z=>z!=x&&z.d==x.d&&z.s<x.e&&x.s<z.e);
+  const k=ov?(x.id=='exam'?0:1):0,w=ov?24:48,chg=step>=3&&(x.id=='exam'||P[sel].ch.some(z=>z.id==x.id));
+  c+=`<div class="ev ${hit.has(x.id)?'bad':chg?(step>=5?'ok':'new'):''}" style="left:${x.d*51+k*25}%;width:${w}%;top:${y(x.s)}px;height:${(x.e-x.s)*H-3}px"><b>${x.t}</b> ${at(x.s)}</div>`});
+ $('cal').innerHTML=c;
+ const pos={exam:[110,150],sync:[400,60],study:[400,235],draft:[690,235]},hot=step>0&&step<3;
+ $('g').innerHTML='<defs><marker id=a orient=auto markerWidth=9 markerHeight=9 refX=8 refY=4><path d="M0,0L9,4L0,8z"/></marker></defs>'+edges.map(([a,b,l])=>{const[x1,y1]=pos[a],[x2,y2]=pos[b];return`<line x1="${x1+85}" y1="${y1}" x2="${x2-88}" y2="${y2}" stroke="${hot?'#c03a0e':'#555'}" stroke-width="3" marker-end="url(#a)"/><text x="${(x1+x2)/2+(y1==y2?0:-18)}" y="${(y1+y2)/2+(y2>y1?34:y2<y1?-24:-10)}" text-anchor="${y1==y2?'middle':'end'}" fill="#444">${l}</text>`}).join('')+Object.entries(pos).map(([k,[x,yy]])=>`<rect x="${x-85}" y="${yy-26}" width="170" height="52" rx="9" fill="${step>=5?'#e2f3e6':hot?(k=='exam'?'#fff0dc':'#fde3da'):'#e6eefb'}" stroke="#1a1a1a" stroke-width="2"/><text x="${x}" y="${yy+6}" text-anchor="middle" font-weight="700">${{exam:'Lab exam',sync:'Team sync',study:'Study block',draft:'Project report'}[k]}</text>`).join('');
+ const desc=p=>p.ch.map(x=>`${x.t} → ${D[x.d]} ${at(x.s)}`).join('<br>');
+ const pl=P.map((p,i)=>`<div class="plan ${i==sel&&step>=3?'sel':''}" onclick="sel=${i};step=3;draw()"><b>Plan ${'ABC'[i]}${i?'':' · recommended'}</b> <small>ripple score ${p.score}</small><br>${desc(p)}<br><small>${overlaps(p.l).length} conflicts · ${p.ch.length} moves</small></div>`).join('');
+ $('agent').innerHTML='<h2>Agent</h2>'+[
+ `<p>Watching Gmail, Calendar and Tasks.</p><p class=q>${overlaps(ev).length} conflicts right now.</p><button onclick="step=1;draw()">Receive new email</button>`,
+ `<p><b>Change found:</b> Lab exam<br>Thu 5:00 PM → <b>Thu 2:00 PM</b></p><p><b>3 commitments affected:</b></p><p>1. Team sync overlaps the exam</p><p>2. Study block now comes after the exam</p><p>3. Report slot is needed for study</p><button onclick="step=2;draw()">Suggest plans</button>`,
+ `<p>Checked ${tried} combinations. Best three, lower score is better:</p>${pl}<button onclick="step=3;draw()">Preview Plan A</button>`,
+ `<p>Previewing on your calendar.<br><b>Nothing is saved yet.</b></p>${pl}<button onclick="step=4;draw()">Review changes</button>`,
+ `<p><b>Approve these updates?</b></p><p>Lab exam → Thu 2:00 PM<br>${desc(P[sel])}</p><p class=q>Calendar events, task times and one Gmail draft will change.</p><p class=q>No approval, no write.</p><button onclick="step=5;draw()">Approve all</button> <button class=alt onclick="step=3;draw()">Edit plan</button>`,
+ `<p><b>All apps in sync.</b></p><div class=log>✓ Lab exam updated to Thu 2:00 PM</div>${P[sel].ch.map(x=>`<div class=log>✓ ${x.t} moved to ${D[x.d]} ${at(x.s)}</div>`).join('')}<div class=log>✓ Task times updated</div><div class=log>✓ Draft reply saved in Gmail</div><p>${overlaps(P[sel].l).length} conflicts remain.</p><button class=alt onclick="step=0;sel=0;draw()">Undo everything</button>`][step]}
+draw();
+</script>
